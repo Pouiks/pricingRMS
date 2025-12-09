@@ -1,0 +1,205 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// PRICING CENTER - Communication par IDs avec le PIM
+// =============================================================================
+
+// =============================================================================
+// TABLES DE CORRESPONDANCE
+// Ces tables permettent de mapper les IDs du PIM vers des labels lisibles
+// =============================================================================
+
+// Types de contrat disponibles
+model ContractType {
+  id          String   @id // ID du PIM (ex: "CT001", "CT002")
+  code        String   @unique // Code interne (LONG_STAY, SHORT_STAY)
+  label       String   // Label affiché (Long séjour, Court séjour)
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Types de campagne
+model CampaignType {
+  id          String   @id // ID du PIM
+  code        String   @unique // EARLY_BIRD, SEASONAL, FLASH, OTHER
+  label       String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Codes d'attributs (caractéristiques des logements)
+model AttributeType {
+  id          String   @id // ID du PIM (ex: "ATTR001")
+  code        String   @unique // Code interne (BALCONY, FLOOR_HIGH, etc.)
+  label       String   // Label affiché
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// =============================================================================
+// RÈGLES DE TARIFICATION
+// Toutes les règles utilisent des IDs pour le scope (residenceId, typologyId)
+// =============================================================================
+
+// 1. Planchers / Plafonds
+model PricingFloorCeiling {
+  id           String  @id @default(cuid())
+  
+  // Scope par IDs du PIM
+  residenceId  String  // ID de la résidence dans le PIM
+  typologyId   String  // ID de la typologie dans le PIM
+  contractTypeId String // ID du type de contrat
+
+  priceFloor   Decimal?
+  priceCeiling Decimal?
+  currency     String @default("EUR")
+
+  // Période de validité de la règle
+  validFrom DateTime?
+  validTo   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([residenceId, typologyId, contractTypeId])
+  @@index([residenceId, typologyId, contractTypeId])
+}
+
+// 2. Règles de prime / malus par attributs
+model AttributePremiumRule {
+  id                String  @id @default(cuid())
+  label             String
+  attributeTypeId   String // ID du type d'attribut (référence AttributeType.id)
+  contractTypeId    String // ID du type de contrat (ou "*" pour tous)
+  deltaType         String // FIXED, PERCENT
+  deltaValue        Decimal
+  currency          String?
+
+  // Scope optionnel par IDs (null = global)
+  residenceId String?
+  typologyId  String?
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([attributeTypeId])
+  @@index([residenceId, typologyId])
+}
+
+// 3. Campagnes tarifaires
+model PricingCampaign {
+  id             String  @id @default(cuid())
+  code           String  @unique // Code interne de la campagne
+  name           String
+  description    String?
+  campaignTypeId String  // ID du type de campagne
+
+  // Fenêtre de séjour (période de séjour concernée)
+  stayStart DateTime?
+  stayEnd   DateTime?
+
+  // Fenêtre de réservation (quand la résa doit être faite)
+  bookingStart DateTime?
+  bookingEnd   DateTime?
+
+  discountType  String // FIXED, PERCENT
+  discountValue Decimal
+  applyOn       String // RENT, FEES, DEPOSIT, TOTAL
+
+  // Scope optionnel par IDs
+  residenceId String?
+  typologyId  String?
+
+  channels String? // CSV des canaux autorisés
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  promoCodes PromoCode[]
+
+  @@index([code])
+  @@index([residenceId, typologyId])
+}
+
+// 4. Codes promotionnels
+model PromoCode {
+  id          String  @id @default(cuid())
+  code        String  @unique // Le code saisi par le client
+  description String?
+
+  campaignId String?
+  campaign   PricingCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+  discountType  String
+  discountValue Decimal
+  applyOn       String
+
+  maxGlobalUsage  Int?
+  maxUsagePerUser Int?
+  currentUsage    Int  @default(0)
+
+  validFrom DateTime?
+  validTo   DateTime?
+
+  isCombinable Boolean @default(false)
+  isActive     Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([code])
+}
+
+// 5. Programmes de parrainage
+model ReferralProgram {
+  id String @id @default(cuid())
+
+  code        String @unique
+  name        String
+  description String?
+
+  startDate DateTime?
+  endDate   DateTime?
+
+  // Scope optionnel par IDs
+  residenceId String?
+  typologyId  String?
+
+  // Récompense Filleul
+  rewardFilleulType   String
+  rewardFilleulValue  Decimal
+  rewardFilleulMonths Int?
+
+  // Récompense Parrain
+  rewardParrainType        String
+  rewardParrainValue       Decimal
+  rewardParrainOccurrences Int?
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([code])
+  @@index([residenceId, typologyId])
+}
